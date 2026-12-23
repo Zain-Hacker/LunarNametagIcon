@@ -47,8 +47,7 @@ public:
             pl::memory::hook(
                 target,
                 reinterpret_cast<void*>(&HookedGetNameTag),
-                reinterpret_cast<void**>(&gOrigGetNameTag),
-                pl::memory::Priority::Normal
+                reinterpret_cast<void**>(&gOrigGetNameTag)
             );
         }
         return true;
