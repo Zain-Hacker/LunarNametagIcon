@@ -1,0 +1,41 @@
+name: Build LeviPack
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r28c
+          add-to-path: false
+      - name: Clone official LeviLauncher Android mod template
+        run: |
+          git clone --depth 1 https://github.com template
+          cp src/mod/MyMod.cpp template/src/mod/MyMod.cpp
+      - name: Build arm64-v8a .levipack
+        working-directory: template
+        run: |
+          cmake -S . -B build-arm64-v8a -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${{ steps.setup-ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DMOD_ID=lunar_nametag_icon \
+            -DMOD_NAME="Lunar Nametag Icon" \
+            -DMOD_AUTHOR="Nx_iox" \
+            -DMOD_LIBRARY_NAME=lunar_nametag_icon \
+            -DMOD_MINECRAFT_VERSIONS='["1.26.*"]'
+          cmake --build build-arm64-v8a --parallel
+          mkdir -p out/lunar_nametag_icon
+          cp build-arm64-v8a/liblunar_nametag_icon.so out/lunar_nametag_icon/
+          cp build-arm64-v8a/manifest.json out/lunar_nametag_icon/
+          cd out && zip -r ../lunar_nametag_icon-1.0.0-arm64-v8a.levipack lunar_nametag_icon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lunar_nametag_icon-arm64-v8a
+          path: template/lunar_nametag_icon-1.0.0-arm64-v8a.levipack
