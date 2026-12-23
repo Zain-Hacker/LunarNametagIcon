@@ -16,7 +16,7 @@ jobs:
       - name: Clone official LeviLauncher Android mod template
         run: |
           git clone --depth 1 https://github.com/QYCottage/levilauncher-android-mod-template.git template
-          cp src/mod/MyMod.cpp template/src/mod/MyMod.cpp && printf "#include \"mod/MyMod.hpp\"\n" > /dev/null && sed -i "s/MyMod/LunarNametagIconMod/g" template/src/main.cpp
+          cp src/mod/MyMod.cpp template/src/mod/MyMod.cpp && : > template/src/main.cpp
       - name: Build arm64-v8a .levipack
         working-directory: template
         run: |
