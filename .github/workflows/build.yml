@@ -15,7 +15,7 @@ jobs:
           add-to-path: false
       - name: Clone official LeviLauncher Android mod template
         run: |
-          git clone --depth 1 https://github.com template
+          git clone --depth 1 https://github.com/QYCottage/levilauncher-android-mod-template.git template
           cp src/mod/MyMod.cpp template/src/mod/MyMod.cpp
       - name: Build arm64-v8a .levipack
         working-directory: template
