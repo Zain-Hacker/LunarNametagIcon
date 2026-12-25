@@ -11,7 +11,8 @@
 
 namespace {
 
-constexpr const char* kLunarPrefix = "\xEE\xA4\x80 ";
+// U+E900 (Lunar badge) + U+200A (hair space matching the tight gap before "Urmatchable")
+constexpr const char* kLunarPrefix = "\xEE\xA4\x80\xE2\x80\x8A";
 constexpr const char* kLocalPlayerName = "NxIoxq";
 constexpr const char* kLogPath = "/sdcard/Download/lunar_nametag_log.txt";
 
@@ -50,6 +51,7 @@ std::vector<PatternByte> parsePattern(std::string_view sig) {
 
 struct ScanCtx {
     std::vector<PatternByte> pattern;
+    std::uintptr_t baseAddr = 0;
     std::uintptr_t match = 0;
     std::size_t hits = 0;
 };
@@ -60,6 +62,8 @@ int scanCallback(dl_phdr_info* info, std::size_t, void* data) {
     const auto slash = path.find_last_of('/');
     const auto file = (slash == std::string_view::npos) ? path : path.substr(slash + 1);
     if (file != "libminecraftpe.so") return 0;
+
+    ctx.baseAddr = static_cast<std::uintptr_t>(info->dlpi_addr);
 
     for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i) {
         const auto& phdr = info->dlpi_phdr[i];
@@ -100,7 +104,7 @@ std::string HookedGetNameTag(void* self) {
         log << "sample[" << gLoggedSamples << "]: " << raw << "\n";
     }
     if (raw.find(kLocalPlayerName) != std::string::npos &&
-        raw.find(kLunarPrefix) == std::string::npos) {
+        raw.find("\xEE\xA4\x80") == std::string::npos) {
         return std::string(kLunarPrefix) + raw;
     }
     return raw;
@@ -127,7 +131,8 @@ public:
 
         std::ofstream log(kLogPath, std::ios::trunc);
         log << "=== LunarNametagIcon enable() ===\n";
-        log << "pattern_bytes=" << ctx.pattern.size()
+        log << "base=0x" << std::hex << ctx.baseAddr
+            << " pattern_bytes=" << std::dec << ctx.pattern.size()
             << " hits=" << ctx.hits
             << " addr=0x" << std::hex << ctx.match << std::dec << "\n";
 
