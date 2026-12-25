@@ -7,6 +7,7 @@
 #include <link.h>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 #include <pl/Mod.hpp>
 #include <pl/memory/Hook.hpp>
@@ -89,26 +90,81 @@ int scanCallback(dl_phdr_info* info, std::size_t, void* data) {
     return 1;
 }
 
+struct GlApi {
+    GLuint (*createShader)(GLenum) = nullptr;
+    void (*shaderSource)(GLuint, GLsizei, const GLchar* const*, const GLint*) = nullptr;
+    void (*compileShader)(GLuint) = nullptr;
+    GLuint (*createProgram)() = nullptr;
+    void (*attachShader)(GLuint, GLuint) = nullptr;
+    void (*linkProgram)(GLuint) = nullptr;
+    void (*genTextures)(GLsizei, GLuint*) = nullptr;
+    void (*bindTexture)(GLenum, GLuint) = nullptr;
+    void (*texParameteri)(GLenum, GLenum, GLint) = nullptr;
+    void (*texImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*) = nullptr;
+    void (*generateMipmap)(GLenum) = nullptr;
+    void (*getIntegerv)(GLenum, GLint*) = nullptr;
+    GLboolean (*isEnabled)(GLenum) = nullptr;
+    void (*disable)(GLenum) = nullptr;
+    void (*enable)(GLenum) = nullptr;
+    void (*blendFunc)(GLenum, GLenum) = nullptr;
+    void (*useProgram)(GLuint) = nullptr;
+    void (*activeTexture)(GLenum) = nullptr;
+    GLint (*getAttribLocation)(GLuint, const GLchar*) = nullptr;
+    void (*bindBuffer)(GLenum, GLuint) = nullptr;
+    void (*enableVertexAttribArray)(GLuint) = nullptr;
+    void (*disableVertexAttribArray)(GLuint) = nullptr;
+    void (*vertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*) = nullptr;
+    void (*drawArrays)(GLenum, GLint, GLsizei) = nullptr;
+
+    bool load() {
+        void* lib = dlopen("libGLESv2.so", RTLD_LAZY);
+        if (!lib) return false;
+        auto sym = [lib](auto& fn, const char* name) {
+            fn = reinterpret_cast<std::decay_t<decltype(fn)>>(dlsym(lib, name));
+            return fn != nullptr;
+        };
+        return sym(createShader, "glCreateShader") &&
+               sym(shaderSource, "glShaderSource") &&
+               sym(compileShader, "glCompileShader") &&
+               sym(createProgram, "glCreateProgram") &&
+               sym(attachShader, "glAttachShader") &&
+               sym(linkProgram, "glLinkProgram") &&
+               sym(genTextures, "glGenTextures") &&
+               sym(bindTexture, "glBindTexture") &&
+               sym(texParameteri, "glTexParameteri") &&
+               sym(texImage2D, "glTexImage2D") &&
+               sym(generateMipmap, "glGenerateMipmap") &&
+               sym(getIntegerv, "glGetIntegerv") &&
+               sym(isEnabled, "glIsEnabled") &&
+               sym(disable, "glDisable") &&
+               sym(enable, "glEnable") &&
+               sym(blendFunc, "glBlendFunc") &&
+               sym(useProgram, "glUseProgram") &&
+               sym(activeTexture, "glActiveTexture") &&
+               sym(getAttribLocation, "glGetAttribLocation") &&
+               sym(bindBuffer, "glBindBuffer") &&
+               sym(enableVertexAttribArray, "glEnableVertexAttribArray") &&
+               sym(disableVertexAttribArray, "glDisableVertexAttribArray") &&
+               sym(vertexAttribPointer, "glVertexAttribPointer") &&
+               sym(drawArrays, "glDrawArrays");
+    }
+};
+
 using GetNameTagFn = std::string (*)(void*);
 GetNameTagFn gOrigGetNameTag = nullptr;
 
 using EglSwapFn = unsigned int (*)(void*, void*);
 EglSwapFn gOrigSwap = nullptr;
 
+GlApi gGl;
 GLuint gTex = 0;
 GLuint gProg = 0;
-bool gTexTried = false;
-
-GLuint compileShader(GLenum type, const char* src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    return s;
-}
+bool gInitTried = false;
 
 void ensureGlAssets() {
-    if (gTexTried) return;
-    gTexTried = true;
+    if (gInitTried) return;
+    gInitTried = true;
+    if (!gGl.load()) return;
 
     std::ifstream in(kRgbaPath, std::ios::binary);
     if (!in) return;
@@ -121,15 +177,15 @@ void ensureGlAssets() {
     in.read(reinterpret_cast<char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
     if (!in) return;
 
-    glGenTextures(1, &gTex);
-    glBindTexture(GL_TEXTURE_2D, gTex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(w), static_cast<GLsizei>(h),
-                 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-    glGenerateMipmap(GL_TEXTURE_2D);
+    gGl.genTextures(1, &gTex);
+    gGl.bindTexture(GL_TEXTURE_2D, gTex);
+    gGl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    gGl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gGl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gGl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gGl.texImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(w), static_cast<GLsizei>(h),
+                   0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    gGl.generateMipmap(GL_TEXTURE_2D);
 
     static constexpr const char* kVert =
         "attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv;"
@@ -137,19 +193,26 @@ void ensureGlAssets() {
     static constexpr const char* kFrag =
         "precision mediump float; varying vec2 vUv; uniform sampler2D uTex;"
         "void main(){ gl_FragColor = texture2D(uTex, vUv); }";
-    gProg = glCreateProgram();
-    glAttachShader(gProg, compileShader(GL_VERTEX_SHADER, kVert));
-    glAttachShader(gProg, compileShader(GL_FRAGMENT_SHADER, kFrag));
-    glLinkProgram(gProg);
+
+    GLuint vs = gGl.createShader(GL_VERTEX_SHADER);
+    gGl.shaderSource(vs, 1, &kVert, nullptr);
+    gGl.compileShader(vs);
+    GLuint fs = gGl.createShader(GL_FRAGMENT_SHADER);
+    gGl.shaderSource(fs, 1, &kFrag, nullptr);
+    gGl.compileShader(fs);
+
+    gProg = gGl.createProgram();
+    gGl.attachShader(gProg, vs);
+    gGl.attachShader(gProg, fs);
+    gGl.linkProgram(gProg);
 }
 
 unsigned int HookedEglSwap(void* dpy, void* surf) {
     ensureGlAssets();
     if (gTex != 0 && gProg != 0) {
         GLint vp[4] = {0, 0, 0, 0};
-        glGetIntegerv(GL_VIEWPORT, vp);
+        gGl.getIntegerv(GL_VIEWPORT, vp);
         if (vp[2] > 0 && vp[3] > 0) {
-            // 7px logical height scaled by screen density, anchored left of third-person center tag
             const float px = static_cast<float>(vp[3]) * (7.0f / 270.0f);
             const float cx = static_cast<float>(vp[2]) * 0.5f - px * 2.65f;
             const float cy = static_cast<float>(vp[3]) * 0.5f + px * 2.25f;
@@ -164,32 +227,32 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
                 x1, y1, 1.0f, 0.0f,
             };
             GLint prevProg = 0, prevTex = 0;
-            GLboolean prevBlend = glIsEnabled(GL_BLEND);
-            GLboolean prevDepth = glIsEnabled(GL_DEPTH_TEST);
-            glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
-            glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
+            GLboolean prevBlend = gGl.isEnabled(GL_BLEND);
+            GLboolean prevDepth = gGl.isEnabled(GL_DEPTH_TEST);
+            gGl.getIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+            gGl.getIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
 
-            glDisable(GL_DEPTH_TEST);
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glUseProgram(gProg);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, gTex);
-            const GLint locPos = glGetAttribLocation(gProg, "aPos");
-            const GLint locUv = glGetAttribLocation(gProg, "aUv");
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-            glEnableVertexAttribArray(locPos);
-            glEnableVertexAttribArray(locUv);
-            glVertexAttribPointer(locPos, 2, GL_FLOAT, GL_FALSE, 16, verts);
-            glVertexAttribPointer(locUv, 2, GL_FLOAT, GL_FALSE, 16, verts + 2);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-            glDisableVertexAttribArray(locPos);
-            glDisableVertexAttribArray(locUv);
+            gGl.disable(GL_DEPTH_TEST);
+            gGl.enable(GL_BLEND);
+            gGl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            gGl.useProgram(gProg);
+            gGl.activeTexture(GL_TEXTURE0);
+            gGl.bindTexture(GL_TEXTURE_2D, gTex);
+            const GLint locPos = gGl.getAttribLocation(gProg, "aPos");
+            const GLint locUv = gGl.getAttribLocation(gProg, "aUv");
+            gGl.bindBuffer(GL_ARRAY_BUFFER, 0);
+            gGl.enableVertexAttribArray(static_cast<GLuint>(locPos));
+            gGl.enableVertexAttribArray(static_cast<GLuint>(locUv));
+            gGl.vertexAttribPointer(static_cast<GLuint>(locPos), 2, GL_FLOAT, GL_FALSE, 16, verts);
+            gGl.vertexAttribPointer(static_cast<GLuint>(locUv), 2, GL_FLOAT, GL_FALSE, 16, verts + 2);
+            gGl.drawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            gGl.disableVertexAttribArray(static_cast<GLuint>(locPos));
+            gGl.disableVertexAttribArray(static_cast<GLuint>(locUv));
 
-            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTex));
-            glUseProgram(static_cast<GLuint>(prevProg));
-            if (!prevBlend) glDisable(GL_BLEND);
-            if (prevDepth) glEnable(GL_DEPTH_TEST);
+            gGl.bindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTex));
+            gGl.useProgram(static_cast<GLuint>(prevProg));
+            if (!prevBlend) gGl.disable(GL_BLEND);
+            if (prevDepth) gGl.enable(GL_DEPTH_TEST);
         }
     }
     return gOrigSwap(dpy, surf);
