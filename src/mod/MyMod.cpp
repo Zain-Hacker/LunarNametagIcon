@@ -11,13 +11,14 @@
 #include <vector>
 #include <pl/Mod.hpp>
 #include <pl/memory/Hook.hpp>
+#include "LunarIconData.hpp"
 
 namespace {
 
 constexpr const char* kNamePad = "  ";
 constexpr const char* kLocalPlayerName = "NxIoxq";
-constexpr const char* kRgbaPath = "/sdcard/Download/lunar_icon.rgba";
 constexpr const char* kLogPath = "/sdcard/Download/lunar_nametag_log.txt";
+constexpr GLenum kVertexArrayBinding = 0x85B5;
 
 constexpr std::string_view kActorGetNameTagSig =
     "? ? ? D1 ? ? ? A9 ? ? ? F9 ? ? ? A9 ? ? ? 91 "
@@ -102,6 +103,9 @@ struct GlApi {
     void (*texParameteri)(GLenum, GLenum, GLint) = nullptr;
     void (*texImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*) = nullptr;
     void (*generateMipmap)(GLenum) = nullptr;
+    void (*genBuffers)(GLsizei, GLuint*) = nullptr;
+    void (*bindBuffer)(GLenum, GLuint) = nullptr;
+    void (*bufferData)(GLenum, GLsizeiptr, const void*, GLenum) = nullptr;
     void (*getIntegerv)(GLenum, GLint*) = nullptr;
     GLboolean (*isEnabled)(GLenum) = nullptr;
     void (*disable)(GLenum) = nullptr;
@@ -110,19 +114,23 @@ struct GlApi {
     void (*useProgram)(GLuint) = nullptr;
     void (*activeTexture)(GLenum) = nullptr;
     GLint (*getAttribLocation)(GLuint, const GLchar*) = nullptr;
-    void (*bindBuffer)(GLenum, GLuint) = nullptr;
+    GLint (*getUniformLocation)(GLuint, const GLchar*) = nullptr;
+    void (*uniform1i)(GLint, GLint) = nullptr;
     void (*enableVertexAttribArray)(GLuint) = nullptr;
     void (*disableVertexAttribArray)(GLuint) = nullptr;
     void (*vertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*) = nullptr;
     void (*drawArrays)(GLenum, GLint, GLsizei) = nullptr;
+    void (*bindVertexArray)(GLuint) = nullptr;
 
     bool load() {
-        void* lib = dlopen("libGLESv2.so", RTLD_LAZY);
+        void* lib = dlopen("libGLESv3.so", RTLD_LAZY);
+        if (!lib) lib = dlopen("libGLESv2.so", RTLD_LAZY);
         if (!lib) return false;
         auto sym = [lib](auto& fn, const char* name) {
             fn = reinterpret_cast<std::decay_t<decltype(fn)>>(dlsym(lib, name));
             return fn != nullptr;
         };
+        bindVertexArray = reinterpret_cast<void (*)(GLuint)>(dlsym(lib, "glBindVertexArray"));
         return sym(createShader, "glCreateShader") &&
                sym(shaderSource, "glShaderSource") &&
                sym(compileShader, "glCompileShader") &&
@@ -134,6 +142,9 @@ struct GlApi {
                sym(texParameteri, "glTexParameteri") &&
                sym(texImage2D, "glTexImage2D") &&
                sym(generateMipmap, "glGenerateMipmap") &&
+               sym(genBuffers, "glGenBuffers") &&
+               sym(bindBuffer, "glBindBuffer") &&
+               sym(bufferData, "glBufferData") &&
                sym(getIntegerv, "glGetIntegerv") &&
                sym(isEnabled, "glIsEnabled") &&
                sym(disable, "glDisable") &&
@@ -142,7 +153,8 @@ struct GlApi {
                sym(useProgram, "glUseProgram") &&
                sym(activeTexture, "glActiveTexture") &&
                sym(getAttribLocation, "glGetAttribLocation") &&
-               sym(bindBuffer, "glBindBuffer") &&
+               sym(getUniformLocation, "glGetUniformLocation") &&
+               sym(uniform1i, "glUniform1i") &&
                sym(enableVertexAttribArray, "glEnableVertexAttribArray") &&
                sym(disableVertexAttribArray, "glDisableVertexAttribArray") &&
                sym(vertexAttribPointer, "glVertexAttribPointer") &&
@@ -159,33 +171,37 @@ EglSwapFn gOrigSwap = nullptr;
 GlApi gGl;
 GLuint gTex = 0;
 GLuint gProg = 0;
+GLuint gVbo = 0;
+GLint gLocPos = -1;
+GLint gLocUv = -1;
+GLint gLocTex = -1;
 bool gInitTried = false;
+bool gLoggedDraw = false;
 
 void ensureGlAssets() {
     if (gInitTried) return;
     gInitTried = true;
-    if (!gGl.load()) return;
+    const bool loaded = gGl.load();
+    if (!loaded) {
+        std::ofstream log(kLogPath, std::ios::app);
+        log << "gl_load=FAILED\n";
+        return;
+    }
 
-    std::ifstream in(kRgbaPath, std::ios::binary);
-    if (!in) return;
-    std::uint32_t w = 0, h = 0;
-    in.read(reinterpret_cast<char*>(&w), 4);
-    in.read(reinterpret_cast<char*>(&h), 4);
-    if (w == 0 || h == 0 || w > 4096 || h > 4096) return;
-
-    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(w) * h * 4);
-    in.read(reinterpret_cast<char*>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
-    if (!in) return;
-
+    GLint prevTex = 0;
+    gGl.getIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
     gGl.genTextures(1, &gTex);
     gGl.bindTexture(GL_TEXTURE_2D, gTex);
     gGl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     gGl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     gGl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gGl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    gGl.texImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(w), static_cast<GLsizei>(h),
-                   0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    gGl.texImage2D(GL_TEXTURE_2D, 0, GL_RGBA,
+                   static_cast<GLsizei>(kLunarIconW),
+                   static_cast<GLsizei>(kLunarIconH),
+                   0, GL_RGBA, GL_UNSIGNED_BYTE, kLunarIconRgba);
     gGl.generateMipmap(GL_TEXTURE_2D);
+    gGl.bindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTex));
 
     static constexpr const char* kVert =
         "attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv;"
@@ -205,54 +221,85 @@ void ensureGlAssets() {
     gGl.attachShader(gProg, vs);
     gGl.attachShader(gProg, fs);
     gGl.linkProgram(gProg);
+
+    gLocPos = gGl.getAttribLocation(gProg, "aPos");
+    gLocUv = gGl.getAttribLocation(gProg, "aUv");
+    gLocTex = gGl.getUniformLocation(gProg, "uTex");
+    gGl.genBuffers(1, &gVbo);
+
+    std::ofstream log(kLogPath, std::ios::app);
+    log << "gl_init tex=" << gTex << " prog=" << gProg
+        << " vbo=" << gVbo << " locPos=" << gLocPos
+        << " locUv=" << gLocUv << " locTex=" << gLocTex
+        << " icon=" << kLunarIconW << "x" << kLunarIconH << "\n";
 }
 
 unsigned int HookedEglSwap(void* dpy, void* surf) {
     ensureGlAssets();
-    if (gTex != 0 && gProg != 0) {
+    if (gTex != 0 && gProg != 0 && gVbo != 0 && gLocPos >= 0 && gLocUv >= 0) {
         GLint vp[4] = {0, 0, 0, 0};
         gGl.getIntegerv(GL_VIEWPORT, vp);
         if (vp[2] > 0 && vp[3] > 0) {
             const float px = static_cast<float>(vp[3]) * (7.0f / 270.0f);
-            const float cx = static_cast<float>(vp[2]) * 0.5f - px * 2.65f;
-            const float cy = static_cast<float>(vp[3]) * 0.5f + px * 2.25f;
-            const float x0 = (cx / vp[2]) * 2.0f - 1.0f;
-            const float x1 = ((cx + px) / vp[2]) * 2.0f - 1.0f;
-            const float y0 = 1.0f - ((cy + px) / vp[3]) * 2.0f;
-            const float y1 = 1.0f - (cy / vp[3]) * 2.0f;
+            const float cx = static_cast<float>(vp[2]) * 0.5f - px * 2.15f;
+            const float cy = static_cast<float>(vp[3]) * 0.5f - px * 2.55f;
+            const float x0 = (cx / static_cast<float>(vp[2])) * 2.0f - 1.0f;
+            const float x1 = ((cx + px) / static_cast<float>(vp[2])) * 2.0f - 1.0f;
+            const float y0 = 1.0f - ((cy + px) / static_cast<float>(vp[3])) * 2.0f;
+            const float y1 = 1.0f - (cy / static_cast<float>(vp[3])) * 2.0f;
             const float verts[] = {
                 x0, y0, 0.0f, 1.0f,
                 x1, y0, 1.0f, 1.0f,
                 x0, y1, 0.0f, 0.0f,
                 x1, y1, 1.0f, 0.0f,
             };
-            GLint prevProg = 0, prevTex = 0;
+
+            GLint prevProg = 0, prevTex = 0, prevVbo = 0, prevVao = 0, prevActive = 0;
             GLboolean prevBlend = gGl.isEnabled(GL_BLEND);
             GLboolean prevDepth = gGl.isEnabled(GL_DEPTH_TEST);
+            GLboolean prevCull = gGl.isEnabled(GL_CULL_FACE);
             gGl.getIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+            gGl.getIntegerv(GL_ACTIVE_TEXTURE, &prevActive);
             gGl.getIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
+            gGl.getIntegerv(GL_ARRAY_BUFFER_BINDING, &prevVbo);
+            if (gGl.bindVertexArray) {
+                gGl.getIntegerv(kVertexArrayBinding, &prevVao);
+                gGl.bindVertexArray(0);
+            }
 
             gGl.disable(GL_DEPTH_TEST);
+            gGl.disable(GL_CULL_FACE);
             gGl.enable(GL_BLEND);
             gGl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             gGl.useProgram(gProg);
             gGl.activeTexture(GL_TEXTURE0);
             gGl.bindTexture(GL_TEXTURE_2D, gTex);
-            const GLint locPos = gGl.getAttribLocation(gProg, "aPos");
-            const GLint locUv = gGl.getAttribLocation(gProg, "aUv");
-            gGl.bindBuffer(GL_ARRAY_BUFFER, 0);
-            gGl.enableVertexAttribArray(static_cast<GLuint>(locPos));
-            gGl.enableVertexAttribArray(static_cast<GLuint>(locUv));
-            gGl.vertexAttribPointer(static_cast<GLuint>(locPos), 2, GL_FLOAT, GL_FALSE, 16, verts);
-            gGl.vertexAttribPointer(static_cast<GLuint>(locUv), 2, GL_FLOAT, GL_FALSE, 16, verts + 2);
-            gGl.drawArrays(GL_TRIANGLE_STRIP, 0, 4);
-            gGl.disableVertexAttribArray(static_cast<GLuint>(locPos));
-            gGl.disableVertexAttribArray(static_cast<GLuint>(locUv));
+            if (gLocTex >= 0) gGl.uniform1i(gLocTex, 0);
 
+            gGl.bindBuffer(GL_ARRAY_BUFFER, gVbo);
+            gGl.bufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
+            gGl.enableVertexAttribArray(static_cast<GLuint>(gLocPos));
+            gGl.enableVertexAttribArray(static_cast<GLuint>(gLocUv));
+            gGl.vertexAttribPointer(static_cast<GLuint>(gLocPos), 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<const void*>(0));
+            gGl.vertexAttribPointer(static_cast<GLuint>(gLocUv), 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<const void*>(8));
+            gGl.drawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            gGl.disableVertexAttribArray(static_cast<GLuint>(gLocPos));
+            gGl.disableVertexAttribArray(static_cast<GLuint>(gLocUv));
+
+            gGl.bindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prevVbo));
+            if (gGl.bindVertexArray) gGl.bindVertexArray(static_cast<GLuint>(prevVao));
             gGl.bindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTex));
+            gGl.activeTexture(static_cast<GLuint>(prevActive));
             gGl.useProgram(static_cast<GLuint>(prevProg));
             if (!prevBlend) gGl.disable(GL_BLEND);
             if (prevDepth) gGl.enable(GL_DEPTH_TEST);
+            if (prevCull) gGl.enable(GL_CULL_FACE);
+
+            if (!gLoggedDraw) {
+                gLoggedDraw = true;
+                std::ofstream log(kLogPath, std::ios::app);
+                log << "drew vp=" << vp[2] << "x" << vp[3] << " px=" << px << " prevVao=" << prevVao << "\n";
+            }
         }
     }
     return gOrigSwap(dpy, surf);
