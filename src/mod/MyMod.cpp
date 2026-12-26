@@ -21085,6 +21085,7 @@ void ensureGlAssets() {
 }
 
 unsigned int HookedEglSwap(void* dpy, void* surf) {
+    return gOrigSwap(dpy, surf);
     ensureGlAssets();
     if (gTex != 0 && gProg != 0 && gVbo != 0 && gLocPos >= 0 && gLocUv >= 0) {
         GLint vp[4] = {0, 0, 0, 0};
