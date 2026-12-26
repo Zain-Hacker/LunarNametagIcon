@@ -20865,7 +20865,7 @@ inline constexpr std::uint8_t kLunarIconRgba[] = {
 
 namespace {
 
-constexpr const char* kNamePad = "  ";
+constexpr const char* kNamePad = "\xEE\xA4\x80 ";
 constexpr const char* kLocalPlayerName = "NxIoxq";
 constexpr const char* kLogPath = "/sdcard/Download/lunar_nametag_log.txt";
 constexpr GLenum kVertexArrayBinding = 0x85B5;
@@ -21192,16 +21192,7 @@ public:
                 reinterpret_cast<void**>(&gOrigGetNameTag)
             );
         }
-        if (void* egl = dlopen("libEGL.so", RTLD_LAZY)) {
-            if (void* swapSym = dlsym(egl, "eglSwapBuffers")) {
-                pl::memory::hook(
-                    swapSym,
-                    reinterpret_cast<void*>(&HookedEglSwap),
-                    reinterpret_cast<void**>(&gOrigSwap)
-                );
-                log << "eglSwapBuffers=HOOKED\n";
-            }
-        }
+        log << "mode=glyph_U+E900_only\n";
         return true;
     }
 
