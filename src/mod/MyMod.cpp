@@ -21098,7 +21098,7 @@ static void ensureSdfShader() {
         "attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv;"
         "void main(){ vUv = aUv; gl_Position = vec4(aPos, 0.0, 1.0); }";
     static constexpr const char* kFs =
-        "precision highp float;"
+        "precision mediump float;"
         "varying vec2 vUv;"
         "uniform float uPx;"
         "float sdSeg(vec2 p, vec2 a, vec2 b){"
@@ -21168,7 +21168,7 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
     if (gNameTagFramesLeft > 0) {
         --gNameTagFramesLeft;
         ensureSdfShader();
-        if (gSdfProg != 0 && gVbo != 0 && gSdfPos >= 0 && gSdfUv >= 0) {
+        if (gSdfProg != 0 && gSdfPos >= 0 && gSdfUv >= 0) {
             GLint vp[4] = {0, 0, 0, 0};
             gGl.getIntegerv(GL_VIEWPORT, vp);
             if (vp[2] > 0 && vp[3] > 0) {
@@ -21208,12 +21208,11 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
                         if (u1f) u1f(gSdfRes, px);
                     }
                 }
-                gGl.bindBuffer(GL_ARRAY_BUFFER, gVbo);
-                gGl.bufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
+                gGl.bindBuffer(GL_ARRAY_BUFFER, 0);
                 gGl.enableVertexAttribArray(static_cast<GLuint>(gSdfPos));
                 gGl.enableVertexAttribArray(static_cast<GLuint>(gSdfUv));
-                gGl.vertexAttribPointer(static_cast<GLuint>(gSdfPos), 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<const void*>(0));
-                gGl.vertexAttribPointer(static_cast<GLuint>(gSdfUv), 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<const void*>(8));
+                gGl.vertexAttribPointer(static_cast<GLuint>(gSdfPos), 2, GL_FLOAT, GL_FALSE, 16, verts);
+                gGl.vertexAttribPointer(static_cast<GLuint>(gSdfUv), 2, GL_FLOAT, GL_FALSE, 16, verts + 2);
                 gGl.drawArrays(GL_TRIANGLE_STRIP, 0, 4);
                 gGl.disableVertexAttribArray(static_cast<GLuint>(gSdfPos));
                 gGl.disableVertexAttribArray(static_cast<GLuint>(gSdfUv));
