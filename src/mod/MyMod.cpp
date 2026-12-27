@@ -20865,7 +20865,7 @@ inline constexpr std::uint8_t kLunarIconRgba[] = {
 
 namespace {
 
-constexpr const char* kNamePad = "\xEE\xA4\x80 ";
+constexpr const char* kNamePad = "   ";
 constexpr const char* kLocalPlayerName = "NxIoxq";
 constexpr const char* kLogPath = "/sdcard/Download/lunar_nametag_log.txt";
 constexpr GLenum kVertexArrayBinding = 0x85B5;
@@ -21084,72 +21084,145 @@ void ensureGlAssets() {
         << " icon=" << kLunarIconW << "x" << kLunarIconH << "\n";
 }
 
+
+static bool gSawNameTagRecently = false;
+static int gNameTagFramesLeft = 0;
+static GLuint gSdfProg = 0;
+static GLint gSdfPos = -1;
+static GLint gSdfUv = -1;
+static GLint gSdfRes = -1;
+
+static void ensureSdfShader() {
+    if (gSdfProg != 0) return;
+    static constexpr const char* kVs =
+        "attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv;"
+        "void main(){ vUv = aUv; gl_Position = vec4(aPos, 0.0, 1.0); }";
+    static constexpr const char* kFs =
+        "precision highp float;"
+        "varying vec2 vUv;"
+        "uniform float uPx;"
+        "float sdSeg(vec2 p, vec2 a, vec2 b){"
+        "  vec2 pa = p - a, ba = b - a;"
+        "  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);"
+        "  return length(pa - ba * h);"
+        "}"
+        "float sdBox(vec2 p, vec2 c, vec2 b){"
+        "  vec2 d = abs(p - c) - b;"
+        "  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);"
+        "}"
+        "float sdStar4(vec2 p, vec2 c, float r){"
+        "  vec2 q = abs(p - c) / r;"
+        "  float k = 0.24;"
+        "  float d1 = length(q - vec2(clamp(q.x, 0.0, 1.0), 0.0)) - k * (1.0 - clamp(q.x, 0.0, 1.0));"
+        "  float d2 = length(q - vec2(0.0, clamp(q.y, 0.0, 1.0))) - k * (1.0 - clamp(q.y, 0.0, 1.0));"
+        "  return min(d1, d2) * r;"
+        "}"
+        "void main(){"
+        "  vec2 p = vec2(vUv.x, 1.0 - vUv.y);"
+        "  float d = 1e5;"
+        "  float lw = 0.036;"
+        "  d = min(d, sdSeg(p, vec2(0.195, 0.655), vec2(0.195, 0.355)) - lw);"
+        "  d = min(d, sdSeg(p, vec2(0.805, 0.655), vec2(0.805, 0.355)) - lw);"
+        "  d = min(d, sdSeg(p, vec2(0.195, 0.355), vec2(0.500, 0.165)) - lw);"
+        "  d = min(d, sdSeg(p, vec2(0.805, 0.355), vec2(0.500, 0.165)) - lw);"
+        "  float outerM = length(p - vec2(0.520, 0.495)) - 0.235;"
+        "  float innerM = length(p - vec2(0.640, 0.430)) - 0.230;"
+        "  float moon = max(outerM, -innerM);"
+        "  moon = max(moon, p.y - 0.680);"
+        "  d = min(d, moon);"
+        "  d = min(d, sdStar4(p, vec2(0.492, 0.258), 0.024));"
+        "  d = min(d, sdStar4(p, vec2(0.658, 0.342), 0.025));"
+        "  d = min(d, sdStar4(p, vec2(0.458, 0.392), 0.031));"
+        "  d = min(d, sdStar4(p, vec2(0.545, 0.438), 0.023));"
+        "  d = min(d, sdStar4(p, vec2(0.256, 0.398), 0.022));"
+        "  d = min(d, sdStar4(p, vec2(0.695, 0.486), 0.040));"
+        "  d = min(d, sdStar4(p, vec2(0.585, 0.508), 0.026));"
+        "  d = min(d, sdStar4(p, vec2(0.262, 0.598), 0.031));"
+        "  d = min(d, sdBox(p, vec2(0.500, 0.704), vec2(0.375, 0.009)));"
+        "  d = min(d, sdBox(p, vec2(0.500, 0.736), vec2(0.375, 0.009)));"
+        "  d = min(d, sdBox(p, vec2(0.500, 0.768), vec2(0.360, 0.009)));"
+        "  d = min(d, sdBox(p, vec2(0.500, 0.800), vec2(0.275, 0.009)));"
+        "  d = min(d, sdBox(p, vec2(0.500, 0.832), vec2(0.115, 0.008)));"
+        "  float aa = max(1.0 / max(uPx, 1.0), 0.008);"
+        "  float a = 1.0 - smoothstep(-aa, aa, d);"
+        "  if (a <= 0.002) discard;"
+        "  gl_FragColor = vec4(1.0, 1.0, 1.0, a);"
+        "}";
+    GLuint vs = gGl.createShader(GL_VERTEX_SHADER);
+    gGl.shaderSource(vs, 1, &kVs, nullptr);
+    gGl.compileShader(vs);
+    GLuint fs = gGl.createShader(GL_FRAGMENT_SHADER);
+    gGl.shaderSource(fs, 1, &kFs, nullptr);
+    gGl.compileShader(fs);
+    gSdfProg = gGl.createProgram();
+    gGl.attachShader(gSdfProg, vs);
+    gGl.attachShader(gSdfProg, fs);
+    gGl.linkProgram(gSdfProg);
+    gSdfPos = gGl.getAttribLocation(gSdfProg, "aPos");
+    gSdfUv = gGl.getAttribLocation(gSdfProg, "aUv");
+    gSdfRes = gGl.getUniformLocation(gSdfProg, "uPx");
+}
+
 unsigned int HookedEglSwap(void* dpy, void* surf) {
-    return gOrigSwap(dpy, surf);
     ensureGlAssets();
-    if (gTex != 0 && gProg != 0 && gVbo != 0 && gLocPos >= 0 && gLocUv >= 0) {
-        GLint vp[4] = {0, 0, 0, 0};
-        gGl.getIntegerv(GL_VIEWPORT, vp);
-        if (vp[2] > 0 && vp[3] > 0) {
-            const float px = static_cast<float>(vp[3]) * (7.0f / 270.0f);
-            const float cx = static_cast<float>(vp[2]) * 0.5f - px * 2.15f;
-            const float cy = static_cast<float>(vp[3]) * 0.5f - px * 2.55f;
-            const float x0 = (cx / static_cast<float>(vp[2])) * 2.0f - 1.0f;
-            const float x1 = ((cx + px) / static_cast<float>(vp[2])) * 2.0f - 1.0f;
-            const float y0 = 1.0f - ((cy + px) / static_cast<float>(vp[3])) * 2.0f;
-            const float y1 = 1.0f - (cy / static_cast<float>(vp[3])) * 2.0f;
-            const float verts[] = {
-                x0, y0, 0.0f, 1.0f,
-                x1, y0, 1.0f, 1.0f,
-                x0, y1, 0.0f, 0.0f,
-                x1, y1, 1.0f, 0.0f,
-            };
-
-            GLint prevProg = 0, prevTex = 0, prevVbo = 0, prevVao = 0, prevActive = 0;
-            GLboolean prevBlend = gGl.isEnabled(GL_BLEND);
-            GLboolean prevDepth = gGl.isEnabled(GL_DEPTH_TEST);
-            GLboolean prevCull = gGl.isEnabled(GL_CULL_FACE);
-            gGl.getIntegerv(GL_CURRENT_PROGRAM, &prevProg);
-            gGl.getIntegerv(GL_ACTIVE_TEXTURE, &prevActive);
-            gGl.getIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
-            gGl.getIntegerv(GL_ARRAY_BUFFER_BINDING, &prevVbo);
-            if (gGl.bindVertexArray) {
-                gGl.getIntegerv(kVertexArrayBinding, &prevVao);
-                gGl.bindVertexArray(0);
-            }
-
-            gGl.disable(GL_DEPTH_TEST);
-            gGl.disable(GL_CULL_FACE);
-            gGl.enable(GL_BLEND);
-            gGl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            gGl.useProgram(gProg);
-            gGl.activeTexture(GL_TEXTURE0);
-            gGl.bindTexture(GL_TEXTURE_2D, gTex);
-            if (gLocTex >= 0) gGl.uniform1i(gLocTex, 0);
-
-            gGl.bindBuffer(GL_ARRAY_BUFFER, gVbo);
-            gGl.bufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
-            gGl.enableVertexAttribArray(static_cast<GLuint>(gLocPos));
-            gGl.enableVertexAttribArray(static_cast<GLuint>(gLocUv));
-            gGl.vertexAttribPointer(static_cast<GLuint>(gLocPos), 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<const void*>(0));
-            gGl.vertexAttribPointer(static_cast<GLuint>(gLocUv), 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<const void*>(8));
-            gGl.drawArrays(GL_TRIANGLE_STRIP, 0, 4);
-            gGl.disableVertexAttribArray(static_cast<GLuint>(gLocPos));
-            gGl.disableVertexAttribArray(static_cast<GLuint>(gLocUv));
-
-            gGl.bindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prevVbo));
-            if (gGl.bindVertexArray) gGl.bindVertexArray(static_cast<GLuint>(prevVao));
-            gGl.bindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prevTex));
-            gGl.activeTexture(static_cast<GLuint>(prevActive));
-            gGl.useProgram(static_cast<GLuint>(prevProg));
-            if (!prevBlend) gGl.disable(GL_BLEND);
-            if (prevDepth) gGl.enable(GL_DEPTH_TEST);
-            if (prevCull) gGl.enable(GL_CULL_FACE);
-
-            if (!gLoggedDraw) {
-                gLoggedDraw = true;
-                std::ofstream log(kLogPath, std::ios::app);
-                log << "drew vp=" << vp[2] << "x" << vp[3] << " px=" << px << " prevVao=" << prevVao << "\n";
+    if (gNameTagFramesLeft > 0) {
+        --gNameTagFramesLeft;
+        ensureSdfShader();
+        if (gSdfProg != 0 && gVbo != 0 && gSdfPos >= 0 && gSdfUv >= 0) {
+            GLint vp[4] = {0, 0, 0, 0};
+            gGl.getIntegerv(GL_VIEWPORT, vp);
+            if (vp[2] > 0 && vp[3] > 0) {
+                const float px = static_cast<float>(vp[3]) * (11.5f / 270.0f);
+                const float cx = static_cast<float>(vp[2]) * 0.5f - px * 1.48f;
+                const float cy = static_cast<float>(vp[3]) * 0.5f - px * 2.18f;
+                const float x0 = (cx / static_cast<float>(vp[2])) * 2.0f - 1.0f;
+                const float x1 = ((cx + px) / static_cast<float>(vp[2])) * 2.0f - 1.0f;
+                const float y0 = 1.0f - ((cy + px) / static_cast<float>(vp[3])) * 2.0f;
+                const float y1 = 1.0f - (cy / static_cast<float>(vp[3])) * 2.0f;
+                const float verts[] = {
+                    x0, y0, 0.0f, 0.0f,
+                    x1, y0, 1.0f, 0.0f,
+                    x0, y1, 0.0f, 1.0f,
+                    x1, y1, 1.0f, 1.0f,
+                };
+                GLint prevProg = 0, prevVbo = 0, prevVao = 0;
+                GLboolean prevBlend = gGl.isEnabled(GL_BLEND);
+                GLboolean prevDepth = gGl.isEnabled(GL_DEPTH_TEST);
+                GLboolean prevCull = gGl.isEnabled(GL_CULL_FACE);
+                gGl.getIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+                gGl.getIntegerv(GL_ARRAY_BUFFER_BINDING, &prevVbo);
+                if (gGl.bindVertexArray) {
+                    gGl.getIntegerv(kVertexArrayBinding, &prevVao);
+                    gGl.bindVertexArray(0);
+                }
+                gGl.disable(GL_DEPTH_TEST);
+                gGl.disable(GL_CULL_FACE);
+                gGl.enable(GL_BLEND);
+                gGl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                gGl.useProgram(gSdfProg);
+                if (gSdfRes >= 0) {
+                    void* lib = dlopen("libGLESv3.so", RTLD_LAZY);
+                    if (!lib) lib = dlopen("libGLESv2.so", RTLD_LAZY);
+                    if (lib) {
+                        auto u1f = reinterpret_cast<void (*)(GLint, GLfloat)>(dlsym(lib, "glUniform1f"));
+                        if (u1f) u1f(gSdfRes, px);
+                    }
+                }
+                gGl.bindBuffer(GL_ARRAY_BUFFER, gVbo);
+                gGl.bufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
+                gGl.enableVertexAttribArray(static_cast<GLuint>(gSdfPos));
+                gGl.enableVertexAttribArray(static_cast<GLuint>(gSdfUv));
+                gGl.vertexAttribPointer(static_cast<GLuint>(gSdfPos), 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<const void*>(0));
+                gGl.vertexAttribPointer(static_cast<GLuint>(gSdfUv), 2, GL_FLOAT, GL_FALSE, 16, reinterpret_cast<const void*>(8));
+                gGl.drawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                gGl.disableVertexAttribArray(static_cast<GLuint>(gSdfPos));
+                gGl.disableVertexAttribArray(static_cast<GLuint>(gSdfUv));
+                gGl.bindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prevVbo));
+                if (gGl.bindVertexArray) gGl.bindVertexArray(static_cast<GLuint>(prevVao));
+                gGl.useProgram(static_cast<GLuint>(prevProg));
+                if (!prevBlend) gGl.disable(GL_BLEND);
+                if (prevDepth) gGl.enable(GL_DEPTH_TEST);
+                if (prevCull) gGl.enable(GL_CULL_FACE);
             }
         }
     }
@@ -21158,6 +21231,7 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
 
 std::string HookedGetNameTag(void* self) {
     std::string raw = gOrigGetNameTag(self);
+    if (raw.find(kLocalPlayerName) != std::string::npos) { gNameTagFramesLeft = 4; }
     if (raw.find(kLocalPlayerName) != std::string::npos &&
         raw.rfind(kNamePad, 0) != 0) {
         return std::string(kNamePad) + raw;
