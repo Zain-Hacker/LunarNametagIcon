@@ -21201,12 +21201,12 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
                 gGl.blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                 gGl.useProgram(gSdfProg);
                 if (gSdfRes >= 0) {
-                    void* lib = dlopen("libGLESv3.so", RTLD_LAZY);
-                    if (!lib) lib = dlopen("libGLESv2.so", RTLD_LAZY);
-                    if (lib) {
-                        auto u1f = reinterpret_cast<void (*)(GLint, GLfloat)>(dlsym(lib, "glUniform1f"));
-                        if (u1f) u1f(gSdfRes, px);
-                    }
+                    static auto u1f = []() -> void (*)(GLint, GLfloat) {
+                        void* lib = dlopen("libGLESv3.so", RTLD_LAZY);
+                        if (!lib) lib = dlopen("libGLESv2.so", RTLD_LAZY);
+                        return lib ? reinterpret_cast<void (*)(GLint, GLfloat)>(dlsym(lib, "glUniform1f")) : nullptr;
+                    }();
+                    if (u1f) u1f(gSdfRes, px);
                 }
                 gGl.bindBuffer(GL_ARRAY_BUFFER, 0);
                 gGl.enableVertexAttribArray(static_cast<GLuint>(gSdfPos));
@@ -21268,7 +21268,21 @@ public:
                 reinterpret_cast<void**>(&gOrigGetNameTag)
             );
         }
-        log << "mode=glyph_U+E900_only\n";
+        if (void* eglLib = dlopen("libEGL.so", RTLD_LAZY)) {
+            if (void* eglSym = dlsym(eglLib, "eglSwapBuffers")) {
+                pl::memory::hook(
+                    eglSym,
+                    reinterpret_cast<void*>(&HookedEglSwap),
+                    reinterpret_cast<void**>(&gOrigSwap)
+                );
+                log << "eglHook=ok\n";
+            } else {
+                log << "eglHook=no_sym\n";
+            }
+        } else {
+            log << "eglHook=no_lib\n";
+        }
+        log << "mode=native_sdf_quad\n";
         return true;
     }
 
