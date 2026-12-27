@@ -21230,6 +21230,8 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
 }
 
 std::string HookedGetNameTag(void* self) {
+    gNameTagFramesLeft = 8;
+
     std::string raw = gOrigGetNameTag(self);
     if (raw.find(kLocalPlayerName) != std::string::npos) { gNameTagFramesLeft = 4; }
     if (raw.find(kLocalPlayerName) != std::string::npos &&
