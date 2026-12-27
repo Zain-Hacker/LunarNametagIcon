@@ -21086,7 +21086,7 @@ void ensureGlAssets() {
 
 
 static bool gSawNameTagRecently = false;
-static int gNameTagFramesLeft = 0;
+static int gNameTagFramesLeft = 2;
 static GLuint gSdfProg = 0;
 static GLint gSdfPos = -1;
 static GLint gSdfUv = -1;
@@ -21229,10 +21229,10 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
 }
 
 std::string HookedGetNameTag(void* self) {
-    gNameTagFramesLeft = 8;
+    gNameTagFramesLeft = 2;
 
     std::string raw = gOrigGetNameTag(self);
-    if (raw.find(kLocalPlayerName) != std::string::npos) { gNameTagFramesLeft = 4; }
+    if (raw.find(kLocalPlayerName) != std::string::npos) { gNameTagFramesLeft = 2; }
     if (raw.find(kLocalPlayerName) != std::string::npos &&
         raw.rfind(kNamePad, 0) != 0) {
         return std::string(kNamePad) + raw;
@@ -21282,7 +21282,7 @@ public:
         } else {
             log << "eglHook=no_lib\n";
         }
-        log << "mode=native_sdf_quad\n";
+        log << "mode=native_v6_pos\n";
         return true;
     }
 
