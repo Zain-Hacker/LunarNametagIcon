@@ -21172,9 +21172,9 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
             GLint vp[4] = {0, 0, 0, 0};
             gGl.getIntegerv(GL_VIEWPORT, vp);
             if (vp[2] > 0 && vp[3] > 0) {
-                const float px = static_cast<float>(vp[3]) * (11.5f / 270.0f);
-                const float cx = static_cast<float>(vp[2]) * 0.5f - px * 1.48f;
-                const float cy = static_cast<float>(vp[3]) * 0.5f - px * 2.18f;
+                const float px = static_cast<float>(vp[3]) * (14.5f / 270.0f);
+                const float cx = static_cast<float>(vp[2]) * 0.5f - px * 2.75f;
+                const float cy = static_cast<float>(vp[3]) * 0.5f - px * 3.15f;
                 const float x0 = (cx / static_cast<float>(vp[2])) * 2.0f - 1.0f;
                 const float x1 = ((cx + px) / static_cast<float>(vp[2])) * 2.0f - 1.0f;
                 const float y0 = 1.0f - ((cy + px) / static_cast<float>(vp[3])) * 2.0f;
@@ -21229,10 +21229,10 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
 }
 
 std::string HookedGetNameTag(void* self) {
-    gNameTagFramesLeft = 2;
-
     std::string raw = gOrigGetNameTag(self);
-    if (raw.find(kLocalPlayerName) != std::string::npos) { gNameTagFramesLeft = 2; }
+    if (raw.find(kLocalPlayerName) != std::string::npos) {
+        gNameTagFramesLeft = 1;
+    }
     if (raw.find(kLocalPlayerName) != std::string::npos &&
         raw.rfind(kNamePad, 0) != 0) {
         return std::string(kNamePad) + raw;
@@ -21282,7 +21282,7 @@ public:
         } else {
             log << "eglHook=no_lib\n";
         }
-        log << "mode=native_v6_pos\n";
+        log << "mode=native_v7_fix\n";
         return true;
     }
 

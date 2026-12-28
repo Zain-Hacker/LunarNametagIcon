@@ -34,8 +34,8 @@ jobs:
           mkdir -p out/lunar_nametag_icon
           cp build-arm64-v8a/liblunar_nametag_icon.so out/lunar_nametag_icon/
           cp build-arm64-v8a/manifest.json out/lunar_nametag_icon/
-          cd out && zip -r ../lunar_nametag_icon-v6-pos-arm64-v8a.levipack lunar_nametag_icon
+          cd out && zip -r ../lunar_nametag_icon-v7-fix-arm64-v8a.levipack lunar_nametag_icon
       - uses: actions/upload-artifact@v4
         with:
           name: lunar_nametag_icon-arm64-v8a
-          path: template/lunar_nametag_icon-v6-pos-arm64-v8a.levipack
+          path: template/lunar_nametag_icon-v7-fix-arm64-v8a.levipack
