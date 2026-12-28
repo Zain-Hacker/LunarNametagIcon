@@ -21172,9 +21172,9 @@ unsigned int HookedEglSwap(void* dpy, void* surf) {
             GLint vp[4] = {0, 0, 0, 0};
             gGl.getIntegerv(GL_VIEWPORT, vp);
             if (vp[2] > 0 && vp[3] > 0) {
-                const float px = static_cast<float>(vp[3]) * (14.5f / 270.0f);
-                const float cx = static_cast<float>(vp[2]) * 0.5f - px * 2.75f;
-                const float cy = static_cast<float>(vp[3]) * 0.5f - px * 3.15f;
+                const float px = static_cast<float>(vp[3]) * (10.5f / 270.0f);
+                const float cx = static_cast<float>(vp[2]) * 0.5f - px * 2.35f;
+                const float cy = static_cast<float>(vp[3]) * 0.5f + px * 1.45f;
                 const float x0 = (cx / static_cast<float>(vp[2])) * 2.0f - 1.0f;
                 const float x1 = ((cx + px) / static_cast<float>(vp[2])) * 2.0f - 1.0f;
                 const float y0 = 1.0f - ((cy + px) / static_cast<float>(vp[3])) * 2.0f;
@@ -21282,7 +21282,7 @@ public:
         } else {
             log << "eglHook=no_lib\n";
         }
-        log << "mode=native_v7_fix\n";
+        log << "mode=native_v8_pos\n";
         return true;
     }
 
